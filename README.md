@@ -1,34 +1,69 @@
 # Herdr Prompt for Omarchy
 
-A centered prompt overlay for [Herdr](https://herdr.dev). One keypress, one line
-to type, and the prompt starts a fresh Claude agent in the workspace of your
-choice — without leaving whatever you were doing to go find a terminal.
+Press a key anywhere, type one line, press Enter: a new Claude agent starts on
+it in the [Herdr](https://herdr.dev) workspace you picked, and Herdr comes to
+the front so you watch it go.
 
 ![The Herdr Prompt overlay](preview.png)
 
-The workspace row sits under the input. The focused Herdr workspace is
-preselected, so the common case is type-and-Enter; `Tab` walks the row when the
-work belongs somewhere else, and `+ new space` creates one.
+## The problem it solves
 
-## Why a new tab
+Herdr is where your agents live, but the thought that deserves an agent rarely
+arrives while you are looking at Herdr. It arrives in the browser, in a PDF, in
+a chat. Acting on it means switching to Herdr, finding the right workspace,
+finding a pane that is free — or splitting one — waiting for Claude to boot, and
+only then typing the sentence you already had.
 
-The prompt always lands in a tab of its own. Talking to an agent already running
-in the workspace would either queue behind its current turn or be rejected
-outright if it sits at an approval dialog — and it would bury a conversation you
-may still want. A new tab costs the few seconds Claude needs to boot and leaves
-everything else untouched.
+This plugin collapses that into the sentence. The overlay opens over whatever
+you are doing, the workspace you are most likely to mean is already selected,
+and everything after Enter is automatic.
+
+## What happens when you press Enter
+
+Nothing is hidden here — the whole sequence is [`prompt.sh`](prompt.sh), and it
+is these five Herdr CLI calls:
+
+1. **Find the working directory.** `herdr agent list` → the `cwd` of an agent
+   already running in the target workspace. That is what makes a prompt sent to
+   a project workspace land in the project. No agent there to borrow from means
+   `$HOME`.
+2. **Open a tab.** `herdr tab create --workspace <id> --cwd <dir> --focus`
+3. **Come to the front.** `herdr workspace focus <id>`, then Hyprland raises the
+   terminal window hosting Herdr. This happens *before* the slow step, so you
+   see the agent boot rather than waiting on a still screen.
+4. **Start the agent.** `herdr agent start <name> --kind claude --pane <id>` —
+   returns once Herdr has confirmed Claude is ready for input.
+5. **Send the prompt.** `herdr agent prompt <pane> "<your text>"`
+
+Any step that fails stops the sequence and raises a desktop notification naming
+it. Steps already done are not rolled back: if Claude fails to start, the tab
+from step 2 stays open at a shell prompt, which is exactly where you want to be
+to find out why.
+
+## Why a new tab every time
+
+The obvious design is to send the prompt to the agent already sitting in that
+workspace. It is worse in every case that matters. A busy agent queues your
+prompt behind its current turn; an agent parked on an approval dialog rejects it
+outright (Herdr answers `agent_blocked`); and either way the conversation that
+was already there gets buried under yours.
+
+A dedicated tab costs the few seconds Claude needs to start and leaves
+everything else exactly as it was. That is the trade this plugin makes.
 
 ## Requirements
 
-- Omarchy with the Quickshell plugin system
-- [Herdr](https://herdr.dev) on `PATH`, with its server running
-- The `claude` CLI on `PATH`
-- Hyprland, for raising the Herdr window after sending
-- `jq`
-- GNU coreutils (`timeout`)
+| What | Why |
+|---|---|
+| Omarchy with the Quickshell plugin system | Hosts the overlay |
+| [Herdr](https://herdr.dev) on `PATH`, server running | Every action goes through its CLI |
+| `claude` on `PATH` | The agent that gets started |
+| Hyprland | Raising the Herdr window after sending |
+| `jq` | Parsing Herdr's JSON responses |
+| GNU coreutils (`timeout`) | Bounding the calls made while the overlay is open |
 
-It makes no network requests. It reads the workspace list from the local Herdr
-socket and writes nothing outside Herdr itself.
+It makes no network requests. It talks to the local Herdr socket, and the only
+state it changes is inside Herdr: one new tab per prompt you send.
 
 ## Install
 
@@ -47,36 +82,47 @@ omarchy plugin enable io.github.abet-v.herdr-prompt
 
 ### Bind a key
 
-The plugin ships no keybinding — pick your own in `~/.config/hypr/bindings.lua`:
+The plugin ships no keybinding, because the key that is free on your machine is
+not the key that is free on mine. Add one to `~/.config/hypr/bindings.lua`:
 
 ```lua
 o.bind("SUPER + A", "Herdr Prompt", "omarchy-shell shell toggle io.github.abet-v.herdr-prompt '{}'")
 ```
 
-`SUPER + A` is unbound in stock Omarchy. Check yours with
+`SUPER + A` is unbound in stock Omarchy. Confirm on yours with
 `omarchy menu keybindings --print` before choosing.
 
 ## Use
 
 | Key | Action |
 |---|---|
-| `Enter` | Send the prompt to the selected workspace |
+| `Enter` | Send to the selected workspace |
 | `Tab` / `Shift+Tab` | Move along the workspace row |
-| Click | Select a workspace, or dismiss by clicking outside the card |
+| Click | Select a workspace — or click outside the card to dismiss |
 | `Esc` | Cancel |
 
-On send, the plugin creates a tab in the target workspace, starts `claude` in
-it, submits the prompt, then focuses that workspace and raises the terminal
-window hosting Herdr, so you watch the agent start.
+The row under the input lists your Herdr workspaces, read fresh from Herdr each
+time the overlay opens. The **focused** one is preselected, so the common case
+is type-and-Enter and the row is something you can ignore. `+ new space` creates
+a workspace instead of using an existing one; it starts in `$HOME`.
 
-The new tab inherits its working directory from an agent already running in that
-workspace, which is what makes a prompt sent to a project workspace land in the
-project. With no agent there to borrow from, Claude starts in `$HOME`.
+## Using an agent other than Claude
+
+The kind is one word in [`prompt.sh`](prompt.sh):
+
+```bash
+"$HERDR" agent start "$name" --kind claude --pane "$pane"
+```
+
+Herdr recognizes `codex`, `gemini`, `opencode`, `copilot`, `grok`, `pi` and
+others — `herdr agent start --help` lists what your build supports. Swap the
+word and the rest of the flow is unchanged. Note that `omarchy plugin update`
+will overwrite that edit.
 
 ## Labels in another language
 
 Every user-facing string has an English default and can be overridden per
-machine. Copy the example and edit it:
+machine:
 
 ```bash
 cd ~/.config/omarchy/plugins/io.github.abet-v.herdr-prompt
@@ -85,8 +131,49 @@ cp strings.example.json strings.local.json
 
 `strings.local.json` is watched, so edits apply without restarting the shell,
 and it is git-ignored, so `omarchy plugin update` leaves it alone. Any key you
-omit falls back to English. The overlay reads `placeholder`, `newSpace` and
+leave out falls back to English. The overlay uses `placeholder`, `newSpace` and
 `hint`; the rest are the failure notifications.
+
+## Troubleshooting
+
+**The key does nothing.** Check the plugin is discovered and enabled with
+`omarchy plugin list | grep herdr-prompt`, then try summoning it by hand:
+
+```bash
+omarchy-shell shell summon io.github.abet-v.herdr-prompt '{}'
+```
+
+If that works, the keybinding is the problem, not the plugin — `hyprctl
+configerrors` after a `hyprctl reload`.
+
+**The row shows only `+ new space`.** The workspace list came back empty, which
+means the Herdr server is not reachable. `herdr status` should report
+`status: running`.
+
+**"Claude did not start in the new tab".** Either `claude` is not on `PATH` for
+the shell Herdr spawns, or it took longer than Herdr's 30-second readiness
+timeout to reach an interactive prompt. The tab is still there with whatever
+Claude printed — that is the fastest place to look.
+
+**"the agent rejected the prompt".** Herdr refuses to type into an agent parked
+on an approval dialog. On a tab this plugin just created that means Claude
+stopped for something during startup; the tab shows what.
+
+**The tab is created but Herdr stays in the background.** The window lookup
+walks up from the `herdr` process to the first pid Hyprland knows a window for.
+It gives up quietly if you are not on Hyprland, or if the client is not running
+as a bare `herdr` (`--remote` sessions, for instance). The prompt is still
+delivered.
+
+## What it deliberately does not do
+
+- **It does not touch existing agents.** Only ever creates.
+- **It does not close or clean up anything.** Tabs it opens are yours to keep or
+  close.
+- **It does not remember your prompts.** No history, no file on disk. The text
+  goes to Herdr and is gone from the overlay.
+- **It does not pass approval flags to Claude.** The agent starts with your own
+  Claude configuration, whatever permission mode that is.
 
 ## Remove
 
