@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.abet-v.herdr-prompt",
+  "name": "Herdr Prompt",
+  "version": "1.0.0",
+  "author": "Vincent",
+  "license": "MIT",
+  "description": "A centered prompt overlay that starts a fresh Claude agent in any Herdr workspace.",
+  "kinds": ["overlay"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "overlay": "PromptFlow.qml"
+  }
+}
