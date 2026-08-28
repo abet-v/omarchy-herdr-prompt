@@ -8,7 +8,7 @@ Developer Tools
 
 ### Tags
 
-ai, overlay, quickshell
+ai, launcher, quickshell
 
 ### Suggest a missing tag
 
@@ -16,10 +16,17 @@ _No response_
 
 ### Maintainer notes
 
-Requires the Herdr CLI and server, the `claude` CLI, Hyprland, jq, and GNU
-coreutils (`timeout`). The overlay reads the workspace list from the local Herdr
-socket when summoned and makes no network requests. It creates a tab and starts
-an agent in Herdr only on an explicit send, and writes no Omarchy configuration.
+A Quickshell overlay, not a bar widget: summoned by a keybinding the user adds
+themselves, so the plugin writes no Omarchy configuration.
+
+Requires the Herdr CLI and server, Hyprland, jq, and GNU coreutils (`timeout`).
+The agent it starts is whatever `omarchy default agent` reports, falling back to
+`claude` when none is set; the kinds Herdr accepts are read off the Herdr binary
+at send time rather than hardcoded.
+
+Everything goes through the local Herdr CLI. It reads the workspace list when
+summoned, and on an explicit send creates one tab and starts one agent in it. No
+network requests, and nothing written outside Herdr.
 
 ### Submission checklist
 
