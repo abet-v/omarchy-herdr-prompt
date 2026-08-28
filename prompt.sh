@@ -170,12 +170,18 @@ pane="$("$JQ" -r '.result.root_pane.pane_id // empty' <<<"$response")"
 [[ -n $workspace ]] && "$HERDR" workspace focus "$workspace" >/dev/null 2>&1
 focus_herdr_window
 
-# The name must match [a-z][a-z0-9_-]{0,31} and be unique among live agents; a
-# timestamp is enough to keep two launches apart.
+# `agent start` requires a name, which must match [a-z][a-z0-9_-]{0,31} and be
+# unique among live agents; a timestamp keeps two launches apart.
 name="prompt-$(date +%s)"
 
 "$HERDR" agent start "$name" --kind "$AGENT" --pane "$pane" >/dev/null 2>&1 ||
   die "$(with_agent "$(msg errorAgentStart '{agent} did not start in the new tab')" "$(agent_display "$AGENT")")"
+
+# Herdr's sidebar labels an agent by its name when it has one, so leaving that
+# timestamp in place would show "prompt-1787922..." where every other agent
+# reads "claude". The name has done its job once the agent is up; targeting is
+# by pane id from here on.
+"$HERDR" agent rename "$pane" --clear >/dev/null 2>&1 || true
 
 "$HERDR" agent prompt "$pane" "$prompt" >/dev/null 2>&1 ||
   die "$(msg errorPrompt 'the agent rejected the prompt')"

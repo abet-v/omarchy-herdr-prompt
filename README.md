@@ -33,7 +33,10 @@ is these five Herdr CLI calls:
    see the agent boot rather than waiting on a still screen.
 4. **Start the agent.** `herdr agent start <name> --kind <agent> --pane <id>` —
    returns once Herdr has confirmed the agent is ready for input. Which agent
-   that is comes from `omarchy default agent`; see below.
+   that is comes from `omarchy default agent`; see below. Herdr requires a name
+   here, so a throwaway one is passed and then dropped with `herdr agent rename
+   --clear`: a named agent is labelled by its name in Herdr's sidebar, and this
+   one should read `claude` like every agent you started yourself.
 5. **Send the prompt.** `herdr agent prompt <pane> "<your text>"`
 
 Any step that fails stops the sequence and raises a desktop notification naming
