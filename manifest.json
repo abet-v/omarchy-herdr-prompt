@@ -5,8 +5,10 @@
   "version": "1.0.0",
   "author": "Vincent",
   "license": "MIT",
-  "description": "A centered prompt overlay that starts a fresh Claude agent in any Herdr workspace.",
-  "kinds": ["overlay"],
+  "description": "A centered prompt overlay that starts a fresh coding agent in any Herdr workspace.",
+  "kinds": [
+    "overlay"
+  ],
   "keepLoaded": true,
   "entryPoints": {
     "overlay": "PromptFlow.qml"

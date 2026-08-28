@@ -8,7 +8,8 @@ import qs.Ui
 // A centered overlay in the spirit of Omarchy's reminder flow: one line to
 // type in, and under it the row of Herdr workspaces. The focused workspace is
 // preselected, Tab moves along the row, Enter sends. Everything on the Herdr
-// side is done by prompt.sh, launched detached.
+// side is done by prompt.sh, launched detached — including resolving which
+// agent to start, which the overlay only learns in order to name it.
 Item {
   id: root
 
@@ -28,9 +29,15 @@ Item {
   // default, and watched so edits land without restarting the shell.
   property var strings: ({})
 
+  // Named by prompt.sh from `omarchy default agent`. Kept across opens so the
+  // placeholder does not flicker through the shipped default on every summon;
+  // only the very first open of a session can show it.
+  property string agentName: "Claude"
+
   function label(key, fallback) {
     var value = strings[key]
-    return (typeof value === "string" && value.length > 0) ? value : fallback
+    var text = (typeof value === "string" && value.length > 0) ? value : fallback
+    return String(text).replace(/\{agent\}/g, root.agentName)
   }
 
   // Each entry: { id, label, number, focused }. The last one is always the
@@ -93,6 +100,8 @@ Item {
     try {
       var parsed = JSON.parse(String(raw || ""))
       if (parsed && Array.isArray(parsed.spaces)) list = parsed.spaces
+      if (parsed && typeof parsed.agentName === "string" && parsed.agentName.length > 0)
+        root.agentName = parsed.agentName
     } catch (e) {
       console.warn("io.github.abet-v.herdr-prompt: could not read the workspace list", e)
     }
@@ -203,7 +212,7 @@ Item {
             anchors.fill: parent
             verticalAlignment: Text.AlignVCenter
             visible: input.text.length === 0
-            text: root.label("placeholder", "Prompt for Claude...")
+            text: root.label("placeholder", "Prompt for {agent}...")
             color: root.foreground
             opacity: 0.58
             font.family: root.fontFamily

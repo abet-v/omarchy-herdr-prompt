@@ -1,5 +1,5 @@
 {
-  "placeholder": "Prompt for Claude...",
+  "placeholder": "Prompt for {agent}...",
   "newSpace": "new space",
   "hint": "Enter send · Tab switch space · Esc cancel",
   "errorTitle": "Herdr Prompt",
@@ -7,6 +7,7 @@
   "errorWorkspace": "could not create the workspace",
   "errorTab": "could not create the tab",
   "errorNoPane": "Herdr returned no pane",
-  "errorAgentStart": "Claude did not start in the new tab",
-  "errorPrompt": "the agent rejected the prompt"
+  "errorAgentStart": "{agent} did not start in the new tab",
+  "errorPrompt": "the agent rejected the prompt",
+  "errorUnsupportedAgent": "Herdr cannot start {agent}"
 }

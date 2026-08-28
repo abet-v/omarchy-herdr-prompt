@@ -1,6 +1,6 @@
 # Herdr Prompt for Omarchy
 
-Press a key anywhere, type one line, press Enter: a new Claude agent starts on
+Press a key anywhere, type one line, press Enter: a new coding agent starts on
 it in the [Herdr](https://herdr.dev) workspace you picked, and Herdr comes to
 the front so you watch it go.
 
@@ -11,8 +11,8 @@ the front so you watch it go.
 Herdr is where your agents live, but the thought that deserves an agent rarely
 arrives while you are looking at Herdr. It arrives in the browser, in a PDF, in
 a chat. Acting on it means switching to Herdr, finding the right workspace,
-finding a pane that is free — or splitting one — waiting for Claude to boot, and
-only then typing the sentence you already had.
+finding a pane that is free — or splitting one — waiting for the agent to boot,
+and only then typing the sentence you already had.
 
 This plugin collapses that into the sentence. The overlay opens over whatever
 you are doing, the workspace you are most likely to mean is already selected,
@@ -31,12 +31,13 @@ is these five Herdr CLI calls:
 3. **Come to the front.** `herdr workspace focus <id>`, then Hyprland raises the
    terminal window hosting Herdr. This happens *before* the slow step, so you
    see the agent boot rather than waiting on a still screen.
-4. **Start the agent.** `herdr agent start <name> --kind claude --pane <id>` —
-   returns once Herdr has confirmed Claude is ready for input.
+4. **Start the agent.** `herdr agent start <name> --kind <agent> --pane <id>` —
+   returns once Herdr has confirmed the agent is ready for input. Which agent
+   that is comes from `omarchy default agent`; see below.
 5. **Send the prompt.** `herdr agent prompt <pane> "<your text>"`
 
 Any step that fails stops the sequence and raises a desktop notification naming
-it. Steps already done are not rolled back: if Claude fails to start, the tab
+it. Steps already done are not rolled back: if the agent fails to start, the tab
 from step 2 stays open at a shell prompt, which is exactly where you want to be
 to find out why.
 
@@ -48,7 +49,7 @@ prompt behind its current turn; an agent parked on an approval dialog rejects it
 outright (Herdr answers `agent_blocked`); and either way the conversation that
 was already there gets buried under yours.
 
-A dedicated tab costs the few seconds Claude needs to start and leaves
+A dedicated tab costs the few seconds the agent needs to start and leaves
 everything else exactly as it was. That is the trade this plugin makes.
 
 ## Requirements
@@ -57,7 +58,7 @@ everything else exactly as it was. That is the trade this plugin makes.
 |---|---|
 | Omarchy with the Quickshell plugin system | Hosts the overlay |
 | [Herdr](https://herdr.dev) on `PATH`, server running | Every action goes through its CLI |
-| `claude` on `PATH` | The agent that gets started |
+| Your `omarchy default agent` on `PATH` | The agent that gets started |
 | Hyprland | Raising the Herdr window after sending |
 | `jq` | Parsing Herdr's JSON responses |
 | GNU coreutils (`timeout`) | Bounding the calls made while the overlay is open |
@@ -106,18 +107,24 @@ time the overlay opens. The **focused** one is preselected, so the common case
 is type-and-Enter and the row is something you can ignore. `+ new space` creates
 a workspace instead of using an existing one; it starts in `$HOME`.
 
-## Using an agent other than Claude
+## Which agent it starts
 
-The kind is one word in [`prompt.sh`](prompt.sh):
+Whatever `omarchy default agent` reports — the choice you already made for the
+machine, rather than a second one kept here:
 
 ```bash
-"$HERDR" agent start "$name" --kind claude --pane "$pane"
+omarchy default agent          # what it is now
+omarchy default agent codex    # change it
 ```
 
-Herdr recognizes `codex`, `gemini`, `opencode`, `copilot`, `grok`, `pi` and
-others — `herdr agent start --help` lists what your build supports. Swap the
-word and the rest of the flow is unchanged. Note that `omarchy plugin update`
-will overwrite that edit.
+The overlay names it in the placeholder, so the card tells you which agent the
+prompt is about to reach. With no default set, Omarchy's own starting state,
+the plugin uses `claude`.
+
+Omarchy and Herdr do not offer quite the same list. The supported kinds are read
+off your Herdr binary at send time, so a Herdr release that adds an agent works
+without a change here — but a default Herdr cannot start (`crush`, as of Herdr
+0.8) is refused before any tab is created, with a notification naming it.
 
 ## Labels in another language
 
@@ -132,7 +139,8 @@ cp strings.example.json strings.local.json
 `strings.local.json` is watched, so edits apply without restarting the shell,
 and it is git-ignored, so `omarchy plugin update` leaves it alone. Any key you
 leave out falls back to English. The overlay uses `placeholder`, `newSpace` and
-`hint`; the rest are the failure notifications.
+`hint`; the rest are the failure notifications. `{agent}` in `placeholder`,
+`errorAgentStart` and `errorUnsupportedAgent` is replaced with the agent's name.
 
 ## Troubleshooting
 
@@ -150,13 +158,17 @@ configerrors` after a `hyprctl reload`.
 means the Herdr server is not reachable. `herdr status` should report
 `status: running`.
 
-**"Claude did not start in the new tab".** Either `claude` is not on `PATH` for
-the shell Herdr spawns, or it took longer than Herdr's 30-second readiness
-timeout to reach an interactive prompt. The tab is still there with whatever
-Claude printed — that is the fastest place to look.
+**"Herdr cannot start X".** Your `omarchy default agent` is one Herdr has no
+`--kind` for. Nothing was created; either pick a different default, or start
+that agent in Herdr by hand.
+
+**"X did not start in the new tab".** Either the agent is not on `PATH` for the
+shell Herdr spawns, or it took longer than Herdr's 30-second readiness timeout
+to reach an interactive prompt. The tab is still there with whatever the agent
+printed — that is the fastest place to look.
 
 **"the agent rejected the prompt".** Herdr refuses to type into an agent parked
-on an approval dialog. On a tab this plugin just created that means Claude
+on an approval dialog. On a tab this plugin just created that means the agent
 stopped for something during startup; the tab shows what.
 
 **The tab is created but Herdr stays in the background.** The window lookup
@@ -172,8 +184,8 @@ delivered.
   close.
 - **It does not remember your prompts.** No history, no file on disk. The text
   goes to Herdr and is gone from the overlay.
-- **It does not pass approval flags to Claude.** The agent starts with your own
-  Claude configuration, whatever permission mode that is.
+- **It does not pass approval flags to the agent.** It starts with your own
+  configuration for it, whatever permission mode that is.
 
 ## Remove
 

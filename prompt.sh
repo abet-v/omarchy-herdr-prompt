@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Sends a prompt to a fresh Claude agent in a Herdr workspace.
+# Sends a prompt to a fresh coding agent in a Herdr workspace.
 #
 # Called by the overlay (PromptFlow.qml): --spaces feeds the workspace row,
 # then the overlay re-runs this with the chosen workspace and the typed text.
@@ -38,19 +38,69 @@ die() {
   exit 1
 }
 
+# Which agent to start: whatever `omarchy default agent` is set to, so this
+# follows the choice already made for the machine instead of keeping a second
+# one. Omarchy ships with no default picked, hence the claude fallback.
+resolve_agent() {
+  local agent=""
+  if command -v omarchy-default-agent >/dev/null 2>&1; then
+    agent="$(omarchy-default-agent 2>/dev/null | head -1 | sed 's/[[:space:]]//g')"
+  fi
+  printf '%s' "${agent:-claude}"
+}
+
+# Read the supported kinds off the binary rather than hardcoding them, so a
+# Herdr release that adds an agent needs no change here. Omarchy offers at
+# least one agent Herdr cannot start (crush), which is why this is checked.
+herdr_supports_kind() {
+  "$HERDR" agent start --help 2>&1 |
+    tr '\n' ' ' |
+    sed -n 's/.*\[possible values: \([^]]*\)\].*/\1/p' |
+    tr ',' '\n' |
+    sed 's/[[:space:]]//g' |
+    grep -qx -- "$1"
+}
+
+# Display name for the overlay placeholder. Anything unlisted just gets its
+# first letter capitalized, which reads correctly for most agent names.
+agent_display() {
+  case "$1" in
+    claude) printf 'Claude' ;;
+    codex) printf 'Codex' ;;
+    gemini) printf 'Gemini' ;;
+    opencode) printf 'OpenCode' ;;
+    copilot) printf 'Copilot' ;;
+    grok) printf 'Grok' ;;
+    omp) printf 'Oh My Pi' ;;
+    pi) printf 'Pi' ;;
+    *) printf '%s%s' "$(printf '%s' "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}" ;;
+  esac
+}
+
+# Substitutes {agent} in an overridable message.
+with_agent() {
+  printf '%s' "${1//\{agent\}/$2}"
+}
+
 # The workspace list, flattened for the overlay. An empty list rather than an
 # error when the server is unreachable: the row then offers only "new space".
 list_spaces() {
-  local raw
-  raw="$(timeout 2s "$HERDR" workspace list 2>/dev/null)" || { echo '{"spaces":[]}'; return; }
-  "$JQ" -c '{
+  local agent name raw fallback
+  agent="$(resolve_agent)"
+  name="$(agent_display "$agent")"
+  fallback="$("$JQ" -cn --arg a "$agent" --arg n "$name" '{agent: $a, agentName: $n, spaces: []}')"
+
+  raw="$(timeout 2s "$HERDR" workspace list 2>/dev/null)" || { printf '%s\n' "$fallback"; return; }
+  "$JQ" -c --arg a "$agent" --arg n "$name" '{
+    agent: $a,
+    agentName: $n,
     spaces: [ (.result.workspaces // [])[] | {
       id: .workspace_id,
       label: (.label // .workspace_id),
       number: (.number // 0),
       focused: (.focused // false)
     } ]
-  }' <<<"$raw" 2>/dev/null || echo '{"spaces":[]}'
+  }' <<<"$raw" 2>/dev/null || printf '%s\n' "$fallback"
 }
 
 # Herdr runs inside a terminal; it is that terminal's window that has to be
@@ -89,8 +139,14 @@ prompt="$*"
 [[ -n $target ]] || die "$(msg errorNoTarget 'no target workspace given')"
 [[ -n ${prompt//[[:space:]]/} ]] || exit 0
 
+# Checked before anything is created, so an agent Herdr cannot start leaves no
+# empty tab behind — just a notification naming what to fix.
+AGENT="$(resolve_agent)"
+herdr_supports_kind "$AGENT" ||
+  die "$(with_agent "$(msg errorUnsupportedAgent 'Herdr cannot start {agent}')" "$(agent_display "$AGENT")")"
+
 # The new tab inherits the workspace's working directory, taken from an agent
-# already running there. With no such agent, Claude starts in $HOME.
+# already running there. With no such agent, it starts in $HOME.
 cwd="$HOME"
 if [[ $target != "new" ]]; then
   found="$(timeout 2s "$HERDR" agent list 2>/dev/null |
@@ -109,8 +165,8 @@ fi
 pane="$("$JQ" -r '.result.root_pane.pane_id // empty' <<<"$response")"
 [[ -n $pane ]] || die "$(msg errorNoPane 'Herdr returned no pane')"
 
-# Raised before agent start, which blocks until Claude is ready: the window is
-# already up front and the agent is seen booting.
+# Raised before agent start, which blocks until the agent is ready: the window
+# is already up front and the agent is seen booting.
 [[ -n $workspace ]] && "$HERDR" workspace focus "$workspace" >/dev/null 2>&1
 focus_herdr_window
 
@@ -118,8 +174,8 @@ focus_herdr_window
 # timestamp is enough to keep two launches apart.
 name="prompt-$(date +%s)"
 
-"$HERDR" agent start "$name" --kind claude --pane "$pane" >/dev/null 2>&1 ||
-  die "$(msg errorAgentStart 'Claude did not start in the new tab')"
+"$HERDR" agent start "$name" --kind "$AGENT" --pane "$pane" >/dev/null 2>&1 ||
+  die "$(with_agent "$(msg errorAgentStart '{agent} did not start in the new tab')" "$(agent_display "$AGENT")")"
 
 "$HERDR" agent prompt "$pane" "$prompt" >/dev/null 2>&1 ||
   die "$(msg errorPrompt 'the agent rejected the prompt')"
