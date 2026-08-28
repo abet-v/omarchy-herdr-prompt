@@ -1,7 +1,7 @@
 {
   "placeholder": "Prompt for {agent}...",
   "newSpace": "new space",
-  "hint": "Enter send · Tab switch space · Esc cancel",
+  "hint": "Enter send · ←/→ or Tab switch space · Esc cancel",
   "errorTitle": "Herdr Prompt",
   "errorNoTarget": "no target workspace given",
   "errorWorkspace": "could not create the workspace",

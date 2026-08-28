@@ -235,8 +235,19 @@ Item {
 
             // Tab belongs to the workspace row, not to focus traversal: this
             // field is the only focusable item on the card.
+            //
+            // The arrows are shared with the caret, which has the first claim
+            // on them: they move along the row only once the caret has nowhere
+            // left to go that way, so an empty field switches on the first
+            // press and a typed one still edits. Modified presses (Shift to
+            // select, Ctrl to jump a word) are left to the field entirely.
+            readonly property bool caretAtStart: cursorPosition === 0 && selectedText.length === 0
+            readonly property bool caretAtEnd: cursorPosition === text.length && selectedText.length === 0
+
             Keys.priority: Keys.BeforeItem
             Keys.onPressed: function(event) {
+              var plain = event.modifiers === Qt.NoModifier
+
               if (event.key === Qt.Key_Escape) {
                 root.dismiss()
                 event.accepted = true
@@ -244,6 +255,12 @@ Item {
                 root.cycle(1)
                 event.accepted = true
               } else if (event.key === Qt.Key_Backtab) {
+                root.cycle(-1)
+                event.accepted = true
+              } else if (event.key === Qt.Key_Right && plain && input.caretAtEnd) {
+                root.cycle(1)
+                event.accepted = true
+              } else if (event.key === Qt.Key_Left && plain && input.caretAtStart) {
                 root.cycle(-1)
                 event.accepted = true
               } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -304,7 +321,7 @@ Item {
 
         Text {
           width: parent.width
-          text: root.label("hint", "Enter send · Tab switch space · Esc cancel")
+          text: root.label("hint", "Enter send · ←/→ or Tab switch space · Esc cancel")
           color: root.foreground
           opacity: 0.42
           font.family: root.fontFamily

@@ -102,8 +102,15 @@ o.bind("SUPER + A", "Herdr Prompt", "omarchy-shell shell toggle io.github.abet-v
 |---|---|
 | `Enter` | Send to the selected workspace |
 | `Tab` / `Shift+Tab` | Move along the workspace row |
+| `→` / `←` | Move along the row, once the caret cannot go further that way |
 | Click | Select a workspace — or click outside the card to dismiss |
 | `Esc` | Cancel |
+
+The arrows are shared with the text caret, which has the first claim on them.
+An empty field switches workspace on the first press; a field you have typed in
+edits until the caret reaches the end, and only then moves along the row. `Tab`
+switches unconditionally. Modified presses — `Shift` to select, `Ctrl` to jump a
+word — belong to the field alone.
 
 The row under the input lists your Herdr workspaces, read fresh from Herdr each
 time the overlay opens. The **focused** one is preselected, so the common case
