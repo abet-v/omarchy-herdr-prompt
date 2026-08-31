@@ -10,6 +10,10 @@ import qs.Ui
 // preselected, Tab moves along the row, Enter sends. Everything on the Herdr
 // side is done by prompt.sh, launched detached — including resolving which
 // agent to start, which the overlay only learns in order to name it.
+//
+// Nothing enters this file unbounded. The two helper reads have a byte cap and
+// a deadline, every field they carry is re-checked here before it is shown,
+// and the labels they produce are rendered as plain text.
 Item {
   id: root
 
@@ -24,15 +28,36 @@ Item {
   property bool opened: false
   property string fontFamily: Style.font.menuFamily
 
+  // Limits, kept in step with the ones in prompt.sh. The helper already caps
+  // what it emits; these bound what this file is willing to accept from it, so
+  // a helper wedged or replaced on the way here changes nothing on screen.
+  readonly property int maxPayloadChars: 65536
+  readonly property int maxSpaces: 64
+  readonly property int maxLabelChars: 64
+  readonly property int maxStringChars: 200
+  readonly property int maxPromptChars: 4000
+  readonly property int helperTimeoutMs: 6000
+
+  readonly property var idPattern: /^[A-Za-z0-9_-]{1,64}$/
+  readonly property var controlPattern: /[\x00-\x1f\x7f-\x9f]/g
+
   // Optional per-machine label overrides, so one install can speak a language
-  // other than the English shipped here without forking the plugin. Absent by
-  // default, and watched so edits land without restarting the shell.
+  // other than the English shipped here without forking the plugin. Read
+  // through prompt.sh --strings rather than straight off the path: the helper
+  // opens the file once and checks that same descriptor is a regular file the
+  // user owns and small enough to read, which a path-based read cannot do.
+  // Re-read on every open, so an edit lands on the next summon.
   property var strings: ({})
 
   // Named by prompt.sh from `omarchy default agent`. Kept across opens so the
   // placeholder does not flicker through the shipped default on every summon;
   // only the very first open of a session can show it.
   property string agentName: "Claude"
+
+  function clean(value, limit) {
+    if (typeof value !== "string") return ""
+    return value.replace(root.controlPattern, " ").slice(0, limit)
+  }
 
   function label(key, fallback) {
     var value = strings[key]
@@ -59,13 +84,15 @@ Item {
   function open(payloadJson) {
     var payload = ({})
     try { payload = JSON.parse(payloadJson || "{}") } catch (e) { payload = ({}) }
-    if (payload.fontFamily) root.fontFamily = payload.fontFamily
+    if (typeof payload.fontFamily === "string")
+      root.fontFamily = root.clean(payload.fontFamily, root.maxLabelChars)
 
     root.opened = true
     input.text = ""
     root.spaces = [root.newSpace]
     root.selectedIndex = 0
     spacesProcess.running = true
+    stringsProcess.running = true
 
     Qt.callLater(function() { input.forceActiveFocus() })
   }
@@ -85,32 +112,71 @@ Item {
     else root.open("{}")
   }
 
-  function applyStrings(raw) {
+  // A helper reply is only ever read once it is known to be small enough; an
+  // oversized one is dropped whole rather than parsed and truncated.
+  function payload(raw) {
+    var text = String(raw || "")
+    if (text.length > root.maxPayloadChars) {
+      console.warn("io.github.abet-v.herdr-prompt: helper reply over the size cap, ignored")
+      return null
+    }
     try {
-      var parsed = JSON.parse(String(raw || "{}"))
-      root.strings = (parsed && typeof parsed === "object") ? parsed : ({})
+      var parsed = JSON.parse(text)
+      return (parsed && typeof parsed === "object") ? parsed : null
     } catch (e) {
-      console.warn("io.github.abet-v.herdr-prompt: strings.local.json is not valid JSON", e)
-      root.strings = ({})
+      return null
     }
   }
 
+  function applyStrings(raw) {
+    var parsed = root.payload(raw)
+    var next = ({})
+    if (parsed) {
+      var keys = Object.keys(parsed)
+      for (var i = 0; i < keys.length && i < 64; i++) {
+        var value = root.clean(parsed[keys[i]], root.maxStringChars)
+        if (value.length > 0) next[keys[i]] = value
+      }
+    } else {
+      console.warn("io.github.abet-v.herdr-prompt: could not read the label overrides")
+    }
+    root.strings = next
+  }
+
   function applySpaces(raw) {
-    var list = []
-    try {
-      var parsed = JSON.parse(String(raw || ""))
-      if (parsed && Array.isArray(parsed.spaces)) list = parsed.spaces
-      if (parsed && typeof parsed.agentName === "string" && parsed.agentName.length > 0)
-        root.agentName = parsed.agentName
-    } catch (e) {
-      console.warn("io.github.abet-v.herdr-prompt: could not read the workspace list", e)
+    var parsed = root.payload(raw)
+    if (!parsed) {
+      console.warn("io.github.abet-v.herdr-prompt: could not read the workspace list")
+      root.spaces = [root.newSpace]
+      root.selectedIndex = 0
+      return
     }
 
+    if (typeof parsed.agentName === "string") {
+      var name = root.clean(parsed.agentName, 32)
+      if (name.length > 0) root.agentName = name
+    }
+
+    var list = Array.isArray(parsed.spaces) ? parsed.spaces : []
     var next = []
     var focused = 0
-    for (var i = 0; i < list.length; i++) {
-      next.push(list[i])
-      if (list[i].focused === true) focused = i
+    for (var i = 0; i < list.length && next.length < root.maxSpaces; i++) {
+      var space = list[i]
+      if (!space || typeof space !== "object") continue
+
+      var id = String(space.id || "")
+      if (!root.idPattern.test(id)) continue
+
+      var number = Number(space.number)
+      if (!isFinite(number) || number < 0 || number > 9999) number = 0
+
+      if (space.focused === true) focused = next.length
+      next.push({
+        id: id,
+        label: root.clean(space.label, root.maxLabelChars) || id,
+        number: Math.floor(number),
+        focused: space.focused === true
+      })
     }
     next.push(root.newSpace)
 
@@ -130,12 +196,25 @@ Item {
       root.dismiss()
       return
     }
+    // The field already caps its own length; this is the check that decides
+    // what reaches the helper's argv.
+    if (text.length > root.maxPromptChars) text = text.slice(0, root.maxPromptChars)
 
     var target = root.spaces[root.selectedIndex]
     if (!target) return
+    var id = String(target.id || "")
+    if (id !== "new" && !root.idPattern.test(id)) return
 
     root.dismiss()
-    Quickshell.execDetached([root.scriptPath, String(target.id), text])
+    Quickshell.execDetached([root.scriptPath, id, text])
+  }
+
+  function armDeadline() {
+    if (spacesProcess.running || stringsProcess.running) {
+      if (!helperDeadline.running) helperDeadline.restart()
+    } else {
+      helperDeadline.stop()
+    }
   }
 
   Process {
@@ -143,23 +222,38 @@ Item {
     command: [root.scriptPath, "--spaces"]
     running: false
 
+    onRunningChanged: root.armDeadline()
+
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.applySpaces(text)
     }
   }
 
-  // text() is stale inside the change signal itself, so both the first load and
-  // every later edit are routed through reload() -> onLoaded to parse fresh
-  // content.
-  FileView {
-    id: stringsFile
-    path: root.pluginDir + "/strings.local.json"
-    watchChanges: true
-    printErrors: false
-    onLoaded: root.applyStrings(text())
-    onLoadFailed: root.applyStrings("{}")
-    onFileChanged: reload()
+  Process {
+    id: stringsProcess
+    command: [root.scriptPath, "--strings"]
+    running: false
+
+    onRunningChanged: root.armDeadline()
+
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyStrings(text)
+    }
+  }
+
+  // The helpers run under deadlines of their own, so this only fires if one is
+  // wedged in a way its internal timeouts cannot see. The overlay stays usable
+  // either way: it just keeps the row it already has.
+  Timer {
+    id: helperDeadline
+    interval: root.helperTimeoutMs
+    repeat: false
+    onTriggered: {
+      if (spacesProcess.running) spacesProcess.signal(15)
+      if (stringsProcess.running) stringsProcess.signal(15)
+    }
   }
 
   PanelWindow {
@@ -213,6 +307,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
             visible: input.text.length === 0
             text: root.label("placeholder", "Prompt for {agent}...")
+            textFormat: Text.PlainText
             color: root.foreground
             opacity: 0.58
             font.family: root.fontFamily
@@ -232,6 +327,9 @@ Item {
             focus: true
             selectByMouse: true
             clip: true
+            // A prompt is a line, not a file: the field refuses more than the
+            // helper is willing to take, so nothing is silently cut at send.
+            maximumLength: root.maxPromptChars
 
             // Tab belongs to the workspace row, not to focus traversal: this
             // field is the only focusable item on the card.
@@ -302,9 +400,12 @@ Item {
               Text {
                 id: chipLabel
                 anchors.centerIn: parent
+                // A workspace label is text the user typed into Herdr: shown
+                // as plain text, and already capped by the time it gets here.
                 text: parent.isNew
                   ? "+ " + root.label("newSpace", "new space")
                   : (modelData.number > 0 ? modelData.number + " " : "") + modelData.label
+                textFormat: Text.PlainText
                 color: parent.selected ? Color.menu.selectedText : root.foreground
                 opacity: parent.selected ? 1 : 0.66
                 font.family: root.fontFamily
@@ -322,6 +423,7 @@ Item {
         Text {
           width: parent.width
           text: root.label("hint", "Enter send · ←/→ or Tab switch space · Esc cancel")
+          textFormat: Text.PlainText
           color: root.foreground
           opacity: 0.42
           font.family: root.fontFamily

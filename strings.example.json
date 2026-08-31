@@ -9,5 +9,7 @@
   "errorNoPane": "Herdr returned no pane",
   "errorAgentStart": "{agent} did not start in the new tab",
   "errorPrompt": "the agent rejected the prompt",
-  "errorUnsupportedAgent": "Herdr cannot start {agent}"
+  "errorUnsupportedAgent": "Herdr cannot start {agent}",
+  "errorPromptTooLong": "the prompt is too long to send",
+  "errorBadTarget": "not a valid workspace id"
 }

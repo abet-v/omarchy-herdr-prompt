@@ -146,11 +146,31 @@ cd ~/.config/omarchy/plugins/io.github.abet-v.herdr-prompt
 cp strings.example.json strings.local.json
 ```
 
-`strings.local.json` is watched, so edits apply without restarting the shell,
-and it is git-ignored, so `omarchy plugin update` leaves it alone. Any key you
-leave out falls back to English. The overlay uses `placeholder`, `newSpace` and
-`hint`; the rest are the failure notifications. `{agent}` in `placeholder`,
-`errorAgentStart` and `errorUnsupportedAgent` is replaced with the agent's name.
+`strings.local.json` is re-read every time the overlay is summoned, so an edit
+applies on the next summon without restarting the shell, and it is git-ignored,
+so `omarchy plugin update` leaves it alone. Any key you leave out falls back to
+English. The overlay uses `placeholder`, `newSpace` and `hint`; the rest are the
+failure notifications. `{agent}` in `placeholder`, `errorAgentStart` and
+`errorUnsupportedAgent` is replaced with the agent's name.
+
+## What the plugin will not read or send
+
+Everything the overlay shows comes from outside it — Herdr's replies, the
+overrides file, the text you type — so each of those is bounded before it is
+used, and the same check runs again on the far side of every process boundary
+rather than being trusted from the caller:
+
+| Input | Bound |
+|-------|-------|
+| Any Herdr reply | 5s deadline, 64 KiB; over either, the call fails |
+| Workspace row | 64 entries, ids matching `[A-Za-z0-9_-]{1,64}`, labels 64 chars with control characters stripped |
+| `strings.local.json` | Opened once and checked on that same descriptor (regular file, owned by you, ≤ 16 KiB); known keys only, 200 chars each |
+| Working directory | Absolute, control-character free, and still a directory — otherwise `$HOME` |
+| Agent name | `[a-z][a-z0-9_-]{0,31}`, and one of the kinds your Herdr binary reports |
+| Prompt | 4000 characters, capped by the input field and again before it reaches the helper's argv |
+
+Labels and overrides are rendered as plain text, never as rich text, so nothing
+coming back from Herdr can be markup.
 
 ## Troubleshooting
 
